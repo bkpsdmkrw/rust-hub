@@ -12,7 +12,7 @@
     "types": ["vite/client"],
     "paths": {
       "@/*": ["./resources/js/*"],
-      "@hub/ui": ["../packages/ui/src/index.ts"],
+      "@hub/ui": ["./packages/ui/src/index.ts"],
       "@bkpsdm/ui-kit-svelte": ["./node_modules/@bkpsdm/ui-kit-svelte/dist/index.d.ts"],
       "@bkpsdm/ui-kit-svelte/*": ["./node_modules/@bkpsdm/ui-kit-svelte/dist/*"],
       "svelte": ["./node_modules/svelte"],
@@ -22,7 +22,7 @@
   "include": [
     "resources/js/**/*.ts",
     "resources/js/**/*.svelte",
-    "../packages/ui/src/**/*.ts",
-    "../packages/ui/src/**/*.svelte"
+    "packages/ui/src/**/*.ts",
+    "packages/ui/src/**/*.svelte"
   ]
 }
