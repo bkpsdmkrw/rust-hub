@@ -1,0 +1,38 @@
+# Rust build artifacts
+/target
+
+# Node modules (rebuilt inside Docker)
+node_modules/
+
+# Vite dev server hot-reload file
+public/hot/
+
+# Git
+.git/
+.gitignore
+
+# Environment files (passed as secrets / env vars)
+.env
+.env.*
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+
+# Test & docs
+tests/
+docs/
+*.md
+
+# Postman collection
+API SIASN BKN.postman_collection.json
+
+# Docker files themselves (avoid recursive context)
+docker-compose*.yml
+Dockerfile*
+.dockerignore
+prepare-docker-context.sh
+
+# Root readme (not needed in image)
+ROOT-README.md

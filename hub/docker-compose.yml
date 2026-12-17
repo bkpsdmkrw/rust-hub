@@ -1,0 +1,61 @@
+# BKPSDM HUB — Docker Compose
+#
+# Jalankan:
+#   docker compose up -d
+#
+# Hentikan:
+#   docker compose down
+#
+# Jalankan migrasi:
+#   docker compose exec hub hub migrate:fresh --seed
+
+services:
+  hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bkpsdm-hub
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      APP_NAME: "BKPSDM HUB"
+      APP_ENV: "${APP_ENV:-production}"
+      APP_DEBUG: "${APP_DEBUG:-false}"
+      APP_URL: "${APP_URL:-http://localhost:8000}"
+      APP_KEY: "${APP_KEY:?Set APP_KEY di .env}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      DB_CONNECTION: "postgres"
+      DATABASE_URL: "postgres://${DB_USER:-hub}:${DB_PASSWORD:-hub}@postgres:5432/${DB_NAME:-hub}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - bkpsdm
+
+  postgres:
+    image: postgres:18
+    container_name: bkpsdm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${DB_NAME:-hub}"
+      POSTGRES_USER: "${DB_USER:-hub}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:-hub}"
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-hub} -d ${DB_NAME:-hub}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - bkpsdm
+
+networks:
+  bkpsdm:
+    driver: bridge
+
+volumes:
+  postgres-data:

@@ -8,8 +8,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
-    "@bkpsdm/ui-kit": "file:../../../2026/ui-kit",
-    "@bkpsdm/ui-kit-svelte": "file:../../../2026/ui-kit/packages/svelte",
+    "@bkpsdm/ui-kit": "file:./vendor/ui-kit",
+    "@bkpsdm/ui-kit-svelte": "file:./vendor/ui-kit/packages/svelte",
     "@inertiajs/svelte": "^2.0.0",
     "svelte": "^5.0.0"
   },
