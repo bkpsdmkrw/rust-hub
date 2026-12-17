@@ -16,7 +16,7 @@ export default defineConfig({
     alias: {
       '@': resolve(__dirname, 'resources/js'),
       '@hub/ui': resolve(__dirname, 'packages/ui/src/index.ts'),
-      '@bkpsdm/ui-kit-svelte': resolve(__dirname, 'vendor/ui-kit/packages/svelte/dist/index.js'),
+      '@bkpsdm/ui-kit-svelte': resolve(__dirname, 'node_modules/@bkpsdm/ui-kit-svelte/dist/index.js'),
     },
   },
 });

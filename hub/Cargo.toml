@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 # Pin persis: 0.x boleh berubah antar rilis. Lihat docs/04 Bagian C.
 laravel-rust = { version = "=0.3.0", default-features = false, features = ["database-postgres", "inertia", "minijinja"] }
-bkpsdm-ui-kit = { path = "vendor/ui-kit/packages/rust" }
+bkpsdm-ui-kit = "0.1"
 async-trait = "0.1"
 base64 = "0.23"
 hmac = "0.13"

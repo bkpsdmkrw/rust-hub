@@ -17,7 +17,6 @@ RUN npm ci
 COPY resources/ ./resources/
 COPY packages/ ./packages/
 COPY svelte.config.js vite.config.ts tsconfig.json ./
-COPY vendor/ui-kit/ ./vendor/ui-kit/
 
 RUN npm run build
 
@@ -34,7 +33,6 @@ COPY Cargo.toml Cargo.lock ./
 COPY src/ ./src/
 COPY database/ ./database/
 COPY resources/views/ ./resources/views/
-COPY vendor/ui-kit/packages/rust/ ./vendor/ui-kit/packages/rust/
 COPY --from=frontend /app/public/build/ /app/public/build/
 
 RUN cargo build --release
