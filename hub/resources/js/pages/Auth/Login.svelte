@@ -1,77 +1,176 @@
 <script lang="ts">
-  import { Link } from '@inertiajs/svelte';
-  import { BkAlert, BkBadge, BkIcon } from '@bkpsdm/ui-kit-svelte';
+  import { page, useForm } from '@inertiajs/svelte';
+  import {
+    BkAlert,
+    BkBadge,
+    BkButton,
+    BkField,
+    BkIcon,
+    BkInput,
+    extractFlash,
+  } from '@bkpsdm/ui-kit-svelte';
+  import LinkButton from '../../components/ui/LinkButton.svelte';
+  import PageHeader from '../../components/ui/PageHeader.svelte';
+  import Panel from '../../components/ui/Panel.svelte';
+  import PolicyItem from '../../components/ui/PolicyItem.svelte';
 
   interface Props {
-    sso_provider: string;
-    sso_flow: string;
-    sso_ready: boolean;
+    sso_provider?: string;
+    sso_flow?: string;
+    sso_ready?: boolean;
+    sso_error?: string | null;
+    break_glass_enabled?: boolean;
   }
 
-  let { sso_provider, sso_flow, sso_ready }: Props = $props();
+  let {
+    sso_provider = 'SIM-ASN BKPSDM Kabupaten Karawang',
+    sso_flow = 'OAuth 2.0 Authorization Code + PKCE (S256)',
+    sso_ready = true,
+    sso_error = null,
+    break_glass_enabled = true,
+  }: Props = $props();
+
+  let showBreakGlass = $state(false);
+
+  const shared = $derived(($page.props ?? {}) as Record<string, unknown>);
+  const flash = $derived(extractFlash(shared));
+  const errors = $derived((shared['errors'] ?? {}) as Record<string, string>);
+  const effectiveError = $derived(
+    sso_error ?? flash?.error ?? flash?.danger ?? errors['sso'] ?? null,
+  );
+
+  const form = useForm({
+    email: '',
+    password: '',
+  });
+
+  function submitBreakGlass(e: SubmitEvent) {
+    e.preventDefault();
+    $form.post('/masuk/break-glass', {
+      preserveScroll: true,
+      onFinish: () => {
+        $form.password = '';
+      },
+    });
+  }
 </script>
 
 <svelte:head>
-  <title>Masuk Portal Admin</title>
+  <title>Masuk portal admin</title>
 </svelte:head>
 
-<div class="bk-hub-narrow">
-  <section class="bk-hub-panel">
-    <div class="bk-hub-eyebrow">
-      <BkIcon name="lock" />
-      <span>Autentikasi Portal HUB</span>
-    </div>
-
-    <div class="bk-hub-entry-top" style="margin-bottom: 12px;">
-      <h1 class="bk-hub-h1" style="font-size: 26px;">Masuk lewat SSO SIM-ASN</h1>
-      <BkBadge type={sso_ready ? 'success' : 'info'} soft dot>
-        {sso_ready ? 'Aktif' : 'Menunggu T21'}
+<div class="bk-hub-narrow bk-hub-panel bk-hub-stack">
+  <PageHeader eyebrow="Autentikasi portal HUB" eyebrowIcon="lock" title="Masuk portal admin">
+    {#snippet lead()}
+      Sesuai <strong>ADR-012</strong>, Admin HUB, Operator, dan Auditor masuk lewat delegasi SSO SIM-ASN.
+      HUB tidak menyimpan kata sandi lokal untuk akun portal reguler.
+    {/snippet}
+    {#snippet actions()}
+      <BkBadge type={sso_ready ? 'success' : 'warning'} soft dot>
+        {sso_ready ? 'SSO Siap' : 'SSO Belum Aktif'}
       </BkBadge>
-    </div>
+    {/snippet}
+  </PageHeader>
 
-    <p class="bk-fs-sm bk-text-2" style="margin: 0 0 16px; line-height: 1.6;">
-      Sesuai keputusan arsitektur <strong>ADR-012</strong>, Admin HUB, Operator, dan Auditor masuk ke
-      portal pengelolaan menggunakan delegasi OAuth SIM-ASN. HUB tidak menyimpan kata sandi lokal untuk
-      pengguna portal.
-    </p>
-
-    <BkAlert type="info" title="Status Integrasi SSO Portal" class="bk-mb-4">
-      Alur otorisasi <span class="bk-hub-mono">{sso_flow}</span> ke
-      <strong>{sso_provider}</strong> dijadwalkan aktif pada tahap T21 setelah konektor SIM-ASN terpasang.
+  {#if effectiveError}
+    <BkAlert type="danger" title="Autentikasi gagal">
+      {effectiveError}
     </BkAlert>
+  {/if}
 
-    <div class="bk-hub-policy-list bk-mb-4">
-      <div class="bk-hub-policy-item">
-        <span class="bk-hub-policy-icon"><BkIcon name="shield" /></span>
-        <div>
-          <div class="bk-fw-700 bk-fs-xs">Peran Lokal Tetap Terisolasi</div>
-          <div class="bk-fs-xs bk-text-2">
-            SIM-ASN memverifikasi identitas ASN, sedangkan hak akses
-            <span class="bk-hub-mono">hub_admin / hub_operator / hub_auditor</span> diatur di tabel lokal HUB.
+  {#if flash?.success}
+    <BkAlert type="success" title="Informasi">
+      {flash.success}
+    </BkAlert>
+  {/if}
+
+  <BkAlert type="info" title="Login SSO SIM-ASN">
+    Alur <span class="bk-mono">{sso_flow}</span> menuju <strong>{sso_provider}</strong>.
+    Hanya akun yang terdaftar aktif di <span class="bk-mono">hub_admins</span> yang diizinkan masuk.
+  </BkAlert>
+
+  <div class="bk-hub-actions">
+    <a href="/masuk/sso" class="bk-btn bk-btn-primary">
+      <BkIcon name="lock" />
+      <span>Masuk lewat SSO SIM-ASN</span>
+    </a>
+    <LinkButton href="/" variant="outline" icon="home">Ringkasan HUB</LinkButton>
+    <LinkButton href="/developer" variant="ghost" icon="book">Developer Portal</LinkButton>
+  </div>
+
+  <div class="bk-hub-policy-list">
+    <PolicyItem icon="shield" title="Peran lokal tetap terisolasi">
+      SIM-ASN memverifikasi identitas; hak akses <span class="bk-mono">hub_admin / hub_operator / hub_auditor</span>
+      ditegakkan di HUB.
+    </PolicyItem>
+    <PolicyItem icon="alert" title="Akun darurat Break-Glass">
+      Hanya dipakai saat SIM-ASN tidak dapat dijangkau. Setiap percobaan masuk berhasil maupun gagal
+      dicatat pada <span class="bk-mono">audit_events</span>.
+    </PolicyItem>
+  </div>
+
+  {#if break_glass_enabled}
+    <Panel
+      title="Akses Darurat Break-Glass"
+      subtitle="Gunakan hanya saat gangguan SSO SIM-ASN dan atas persetujuan insiden."
+    >
+      {#snippet actions()}
+        <BkButton
+          type="outline"
+          size="xs"
+          icon={showBreakGlass ? 'chevron-down' : 'settings'}
+          onclick={() => (showBreakGlass = !showBreakGlass)}
+        >
+          {showBreakGlass ? 'Sembunyikan Form' : 'Buka Form Darurat'}
+        </BkButton>
+      {/snippet}
+
+      {#if showBreakGlass || Boolean(errors['email']) || Boolean(errors['password'])}
+        <form class="bk-hub-stack" onsubmit={submitBreakGlass}>
+          <BkAlert type="warning" title="Pemakaian akun darurat diaudit">
+            Login break-glass langsung mencatat alamat IP, waktu, dan ID aktor di jejak audit keamanan.
+          </BkAlert>
+
+          <BkField
+            label="Email Akun Break-Glass"
+            forId="bg-email"
+            error={errors['email'] ?? null}
+            required
+          >
+            <BkInput
+              id="bg-email"
+              type="email"
+              bind:value={$form.email}
+              placeholder="breakglass@bkpsdm.karawangkab.go.id"
+              invalid={Boolean(errors['email'])}
+              autocomplete="username"
+            />
+          </BkField>
+
+          <BkField
+            label="Kata Sandi Darurat"
+            forId="bg-password"
+            error={errors['password'] ?? null}
+            required
+          >
+            <BkInput
+              id="bg-password"
+              type="password"
+              password={true}
+              bind:value={$form.password}
+              placeholder="Masukkan kata sandi dari secret manager…"
+              invalid={Boolean(errors['password'])}
+              autocomplete="current-password"
+            />
+          </BkField>
+
+          <div class="bk-hub-actions">
+            <BkButton nativeType="submit" type="danger" icon="shield" loading={$form.processing}>
+              Masuk dengan Break-Glass
+            </BkButton>
           </div>
-        </div>
-      </div>
-
-      <div class="bk-hub-policy-item">
-        <span class="bk-hub-policy-icon"><BkIcon name="alert" /></span>
-        <div>
-          <div class="bk-fw-700 bk-fs-xs">Akun Break-Glass Darurat</div>
-          <div class="bk-fs-xs bk-text-2">
-            Jika layanan SIM-ASN mengalami gangguan, hanya satu akun darurat teraudit yang dapat digunakan oleh administrator.
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="bk-flex bk-gap-2" style="flex-wrap: wrap;">
-      <Link href="/" class="bk-btn bk-btn-primary">
-        <BkIcon name="home" />
-        <span>Kembali ke Ringkasan HUB</span>
-      </Link>
-      <Link href="/integrasi" class="bk-btn bk-btn-outline">
-        <BkIcon name="activity" />
-        <span>Lihat Katalog Integrasi</span>
-      </Link>
-    </div>
-  </section>
+        </form>
+      {/if}
+    </Panel>
+  {/if}
 </div>

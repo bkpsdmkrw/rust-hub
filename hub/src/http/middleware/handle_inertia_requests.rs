@@ -49,11 +49,18 @@ impl inertia::Middleware for HandleInertiaRequests {
             version: env!("CARGO_PKG_VERSION"),
         };
 
+        let portal_admin = if let Some(sess) = session {
+            crate::actions::portal_auth::resolve_session_admin(sess).await
+        } else {
+            None
+        };
+
         Ok(props! {
             ui_kit => ui_kit,
             app_name => laravel::config().app.name.clone(),
             current_path => request.path().to_owned(),
             system_health => system_health,
+            portal_admin => portal_admin,
         })
     }
 

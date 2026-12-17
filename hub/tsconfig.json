@@ -11,8 +11,18 @@
     "noEmit": true,
     "types": ["vite/client"],
     "paths": {
-      "@/*": ["./resources/js/*"]
+      "@/*": ["./resources/js/*"],
+      "@hub/ui": ["../packages/ui/src/index.ts"],
+      "@bkpsdm/ui-kit-svelte": ["./node_modules/@bkpsdm/ui-kit-svelte/dist/index.d.ts"],
+      "@bkpsdm/ui-kit-svelte/*": ["./node_modules/@bkpsdm/ui-kit-svelte/dist/*"],
+      "svelte": ["./node_modules/svelte"],
+      "svelte/*": ["./node_modules/svelte/*"]
     }
   },
-  "include": ["resources/js/**/*.ts", "resources/js/**/*.svelte"]
+  "include": [
+    "resources/js/**/*.ts",
+    "resources/js/**/*.svelte",
+    "../packages/ui/src/**/*.ts",
+    "../packages/ui/src/**/*.svelte"
+  ]
 }

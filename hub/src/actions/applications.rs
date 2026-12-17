@@ -199,6 +199,42 @@ pub async fn update_application_status(
         .ok_or(AppAuthError::NotFound)
 }
 
+/// Perbarui daftar `redirect_uris` aplikasi (validasi `https://` atau `http://localhost` / `127.0.0.1`, tanpa wildcard, ADR-014).
+pub async fn update_application_redirect_uris(
+    application_id: Uuid,
+    redirect_uris: Vec<String>,
+) -> Result<ApplicationRecord, AppAuthError> {
+    let mut cleaned = Vec::with_capacity(redirect_uris.len());
+    let mut seen = HashSet::with_capacity(redirect_uris.len());
+
+    for raw in redirect_uris {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.contains('*') {
+            return Err(AppAuthError::Validation(
+                "redirect_uri tidak boleh mengandung wildcard (*).".to_owned(),
+            ));
+        }
+        let allowed_scheme = trimmed.starts_with("https://")
+            || trimmed.starts_with("http://localhost")
+            || trimmed.starts_with("http://127.0.0.1");
+        if !allowed_scheme {
+            return Err(AppAuthError::Validation(format!(
+                "redirect_uri `{trimmed}` wajib memakai skema https:// (kecuali localhost/127.0.0.1)."
+            )));
+        }
+        if seen.insert(trimmed.to_owned()) {
+            cleaned.push(trimmed.to_owned());
+        }
+    }
+
+    application::update_redirect_uris(application_id, &cleaned)
+        .await?
+        .ok_or(AppAuthError::NotFound)
+}
+
 /// Terbitkan kredensial mesin (`client_id` + `client_secret` sekali tampil) untuk aplikasi.
 pub async fn issue_credential(
     input: IssueCredentialInput,

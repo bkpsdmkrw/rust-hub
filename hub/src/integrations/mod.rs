@@ -11,7 +11,7 @@ pub use adapter::{
     AdapterContext, AdapterError, AdapterOutput, CanonicalRecord, ConnectionStage, ConnectionTest,
     Cursor, IntegrationAdapter, PushResult, RawRecord, SecretBag, StageResult,
 };
-pub use custom::SimAsnAdapter;
+pub use custom::{SiAsnAdapter, SimAsnAdapter, TteAdapter};
 pub use generic_rest::GenericRestAdapter;
 pub use registry::{AdapterRegistry, RegistryError};
 
@@ -25,5 +25,11 @@ pub fn default_registry() -> AdapterRegistry {
     registry
         .register(Arc::new(SimAsnAdapter::new()))
         .expect("sim_asn adapter unik");
+    registry
+        .register(Arc::new(SiAsnAdapter::new()))
+        .expect("si_asn adapter unik");
+    registry
+        .register(Arc::new(TteAdapter::new()))
+        .expect("tte adapter unik");
     registry
 }

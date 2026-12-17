@@ -36,7 +36,14 @@ fn sim_asn_schema() -> Value {
             "scope": { "type": "string", "default": "*" },
             "timeout_ms": { "type": "integer", "default": 15000, "minimum": 1000 },
             "page_size": { "type": "integer", "default": 100, "maximum": 100 },
-            "detail_enrichment": { "type": "boolean", "default": false }
+            "detail_enrichment": { "type": "boolean", "default": false },
+            "client_id": { "type": "string", "title": "OAuth Client ID (SSO)" },
+            "oauth_authorize_path": { "type": "string", "default": "/oauth/authorize", "title": "Authorize Path" },
+            "oauth_token_path": { "type": "string", "default": "/oauth/token", "title": "Token Path (SSO)" },
+            "oauth_userinfo_path": { "type": "string", "default": "/api/me", "title": "Userinfo Path" },
+            "oauth_callback_url": { "type": "string", "format": "uri", "title": "Callback URL SSO", "description": "Kosongkan untuk memakai {origin}/callback/sim-asn." },
+            "oauth_scope": { "type": "string", "default": "openid profile email", "title": "OAuth Scope (SSO)" },
+            "oauth_use_pkce": { "type": "boolean", "default": false, "title": "Gunakan PKCE (S256)", "description": "Aktifkan hanya bila server OAuth menyimpan code_challenge dari halaman authorize." }
         }
     })
 }
@@ -47,7 +54,9 @@ fn si_asn_schema() -> Value {
         "required": ["base_url"],
         "properties": {
             "base_url": { "type": "string", "format": "uri", "title": "Base URL" },
-            "token_path": { "type": "string", "default": "/oauth/token" },
+            "token_path": { "type": "string", "default": "/oauth/token", "title": "Token Path" },
+            "token_url": { "type": "string", "format": "uri", "title": "Token URL", "description": "URL absolut token, contoh https://apimws.bkn.go.id/oauth2/token." },
+            "username": { "type": "string", "title": "Username BKN", "description": "Username BKN untuk Basic Auth. Password BKN disimpan sebagai kredensial write-only." },
             "timeout_ms": { "type": "integer", "default": 15000, "minimum": 1000 }
         }
     })

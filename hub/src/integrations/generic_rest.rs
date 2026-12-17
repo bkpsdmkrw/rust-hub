@@ -724,6 +724,14 @@ impl GenericRestAdapter {
         }
     }
 
+    fn evict_cached_token(&self, integration_id: Uuid) {
+        let mut cache = self
+            .token_cache
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.remove(&integration_id);
+    }
+
     fn apply_auth_to_request(
         auth: &AuthMaterial,
         req: PendingRequest,
@@ -877,10 +885,46 @@ impl IntegrationAdapter for GenericRestAdapter {
     }
 
     async fn fetch(&self, ctx: AdapterContext) -> Result<AdapterOutput, AdapterError> {
-        let base_url = resolve_base_url(&ctx)?;
+        match self.fetch_once(&ctx).await {
+            Err(AdapterError::AuthFailed(err)) => {
+                let Some(promoted) = ctx.secrets.with_fallbacks_promoted() else {
+                    return Err(AdapterError::AuthFailed(err));
+                };
+                self.evict_cached_token(ctx.integration.id);
+                let mut retry_ctx = ctx;
+                retry_ctx.secrets = promoted;
+                self.fetch_once(&retry_ctx).await
+            }
+            other => other,
+        }
+    }
+
+    async fn push(
+        &self,
+        ctx: AdapterContext,
+        records: Vec<CanonicalRecord>,
+    ) -> Result<PushResult, AdapterError> {
+        match self.push_once(&ctx, &records).await {
+            Err(AdapterError::AuthFailed(err)) => {
+                let Some(promoted) = ctx.secrets.with_fallbacks_promoted() else {
+                    return Err(AdapterError::AuthFailed(err));
+                };
+                self.evict_cached_token(ctx.integration.id);
+                let mut retry_ctx = ctx;
+                retry_ctx.secrets = promoted;
+                self.push_once(&retry_ctx, &records).await
+            }
+            other => other,
+        }
+    }
+}
+
+impl GenericRestAdapter {
+    async fn fetch_once(&self, ctx: &AdapterContext) -> Result<AdapterOutput, AdapterError> {
+        let base_url = resolve_base_url(ctx)?;
         let method = parse_method(&ctx.endpoint.method, Method::GET)?;
         let spec = parse_pagination_spec(ctx.endpoint.pagination.as_ref())?;
-        let auth = self.resolve_auth(&ctx, &base_url, false).await?;
+        let auth = self.resolve_auth(ctx, &base_url, false).await?;
 
         let include_params_in_query = matches!(method, Method::GET | Method::HEAD | Method::DELETE);
         let (url, mut query) = build_url_and_query(
@@ -926,18 +970,18 @@ impl IntegrationAdapter for GenericRestAdapter {
         build_paginated_output(&spec, ctx.pagination.as_ref(), &body)
     }
 
-    async fn push(
+    async fn push_once(
         &self,
-        ctx: AdapterContext,
-        records: Vec<CanonicalRecord>,
+        ctx: &AdapterContext,
+        records: &[CanonicalRecord],
     ) -> Result<PushResult, AdapterError> {
-        let base_url = resolve_base_url(&ctx)?;
+        let base_url = resolve_base_url(ctx)?;
         let method = if ctx.endpoint.method.trim().eq_ignore_ascii_case("GET") {
             Method::POST
         } else {
             parse_method(&ctx.endpoint.method, Method::POST)?
         };
-        let auth = self.resolve_auth(&ctx, &base_url, false).await?;
+        let auth = self.resolve_auth(ctx, &base_url, false).await?;
         let (url, base_query) =
             build_url_and_query(&base_url, &ctx.endpoint.path, &ctx.params, false)?;
         let timeout_ms = i64::from(ctx.integration.timeout_ms.max(1000));
@@ -953,7 +997,7 @@ impl IntegrationAdapter for GenericRestAdapter {
                 .request(method.clone(), &url)
                 .accept_json()
                 .timeout(timeout_ms.milliseconds())
-                .json(record.payload);
+                .json(record.payload.clone());
             let mut req = Self::apply_auth_to_request(&auth, req, &mut query);
             if !query.is_empty() {
                 req = req.query(&query);

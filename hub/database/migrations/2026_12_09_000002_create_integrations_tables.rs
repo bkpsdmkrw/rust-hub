@@ -19,7 +19,7 @@ CREATE TABLE integrations (
     category        text NOT NULL,
     base_url        text,
     auth_type       text NOT NULL
-                    CHECK (auth_type IN ('none','api_key','bearer','basic','oauth2_cc')),
+                    CHECK (auth_type IN ('none','api_key','bearer','basic','oauth2_cc','siasn_oauth2')),
     status          text NOT NULL DEFAULT 'draft'
                     CHECK (status IN ('draft','testing','active','disabled')),
     timeout_ms      int NOT NULL DEFAULT 15000,

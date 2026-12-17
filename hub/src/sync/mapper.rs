@@ -260,6 +260,113 @@ pub fn apply_mappings(
     })
 }
 
+fn set_dotted_path(root: &mut Map<String, Value>, path: &str, value: Value) {
+    let segments: Vec<&str> = path
+        .trim()
+        .split('.')
+        .filter(|seg| !seg.trim().is_empty())
+        .collect();
+    if segments.is_empty() {
+        return;
+    }
+
+    let mut current = root;
+    for seg in &segments[..segments.len() - 1] {
+        let entry = current
+            .entry((*seg).to_owned())
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !entry.is_object() {
+            *entry = Value::Object(Map::new());
+        }
+        current = entry
+            .as_object_mut()
+            .expect("baru dipastikan berupa object JSON");
+    }
+
+    if let Some(last) = segments.last() {
+        current.insert((*last).to_owned(), value);
+    }
+}
+
+fn apply_outbound_lookup(
+    val: Value,
+    step: &str,
+    lookups: &HashMap<String, Value>,
+) -> Result<Value, MappingError> {
+    let Some(lookup_name) = step.strip_prefix("lookup:") else {
+        return apply_single_transform(val, step, lookups);
+    };
+    let table = lookups.get(lookup_name).ok_or_else(|| {
+        MappingError::InvalidTransform(format!("tabel lookup `{lookup_name}` tidak ditemukan"))
+    })?;
+
+    if let Some(obj) = table.as_object() {
+        let key_str = match &val {
+            Value::Null => return Ok(Value::Null),
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
+            other => return Ok(other.clone()),
+        };
+        if let Some(found) = obj.get(&key_str) {
+            return Ok(found.clone());
+        }
+        if let Some((orig_key, _)) = obj.iter().find(|(_, v)| v.as_str() == Some(key_str.as_str()))
+        {
+            return Ok(Value::String(orig_key.clone()));
+        }
+    }
+
+    Ok(val)
+}
+
+/// Terapkan `FieldMapping` secara outbound dari payload kanonis HUB ke bentuk sistem tujuan eksternal.
+pub fn apply_outbound_mappings(
+    canonical_payload: &Value,
+    external_id_hint: Option<&str>,
+    mappings: &[FieldMapping],
+    lookups: &HashMap<String, Value>,
+) -> Result<Value, MappingError> {
+    if mappings.is_empty() {
+        return Ok(canonical_payload.clone());
+    }
+
+    let mut out = Map::new();
+    for mapping in mappings {
+        let mut val = extract_dotted_path(canonical_payload, &mapping.target_path);
+        if val.is_null() && mapping.target_path == "external_id"
+            && let Some(hint) = external_id_hint
+            && !hint.trim().is_empty()
+        {
+            val = Value::String(hint.trim().to_owned());
+        }
+        if val.is_null() {
+            val = extract_dotted_path(canonical_payload, &mapping.source_path);
+        }
+        if val.is_null()
+            && let Some(def) = mapping.default_value.as_deref()
+        {
+            val = parse_default_value(def);
+        }
+
+        if let Some(transform) = mapping.transform.as_deref() {
+            for step in transform.split('|') {
+                val = apply_outbound_lookup(val, step.trim(), lookups)?;
+            }
+        }
+
+        if mapping.is_required && is_missing_required(&val) {
+            return Err(MappingError::MissingRequiredField(
+                mapping.target_path.clone(),
+            ));
+        }
+
+        set_dotted_path(&mut out, &mapping.source_path, val);
+    }
+
+    Ok(Value::Object(out))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

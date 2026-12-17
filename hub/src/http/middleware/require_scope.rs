@@ -7,14 +7,21 @@ use crate::http::problem::problem;
 
 #[derive(Debug, Clone)]
 pub struct RequireScope {
-    scope: String,
+    scopes: Vec<String>,
 }
 
 impl RequireScope {
     #[must_use]
     pub fn new(scope: impl Into<String>) -> Self {
         Self {
-            scope: scope.into(),
+            scopes: vec![scope.into()],
+        }
+    }
+
+    #[must_use]
+    pub fn any(scopes: &[&str]) -> Self {
+        Self {
+            scopes: scopes.iter().map(|s| (*s).to_owned()).collect(),
         }
     }
 }
@@ -32,12 +39,12 @@ impl Middleware for RequireScope {
             ));
         };
 
-        if !auth.has_scope(&self.scope) {
+        if !self.scopes.iter().any(|scope| auth.has_scope(scope)) {
             return Ok(problem(
                 StatusCode::FORBIDDEN,
                 "scope-denied",
                 "Forbidden",
-                format!("Token tidak memiliki scope {}.", self.scope),
+                format!("Token tidak memiliki scope {}.", self.scopes.join(" / ")),
                 correlation_id.as_deref(),
             ));
         }

@@ -98,6 +98,18 @@ pub async fn find_by_id(id: Uuid) -> laravel::Result<Option<Integration>> {
     row.as_ref().map(from_row).transpose()
 }
 
+pub async fn find_by_code(code: &str) -> laravel::Result<Option<Integration>> {
+    let row = db::query!(
+        "SELECT id, application_id, adapter_key, code, name, category, base_url, auth_type, status, timeout_ms, retry_policy, config, created_at, updated_at
+         FROM integrations
+         WHERE code = {code}"
+    )
+    .select_one()
+    .await?;
+
+    row.as_ref().map(from_row).transpose()
+}
+
 /// Ambil integrasi berdasarkan `code` yang boleh dilihat `application_id`
 /// (milik aplikasi tersebut atau milik platform `application_id IS NULL`).
 pub async fn find_visible_to_application(

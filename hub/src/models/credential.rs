@@ -115,6 +115,36 @@ pub async fn find_active(
     row.as_ref().map(from_row).transpose()
 }
 
+pub async fn list_active_by_integration(integration_id: Uuid) -> laravel::Result<Vec<Credential>> {
+    let rows = db::query!(
+        "SELECT id, integration_id, slot, ciphertext, key_version, status, not_before, expires_at, rotated_at, last_used_at, created_at
+         FROM credentials
+         WHERE integration_id = {integration_id}
+           AND status = 'active'
+         ORDER BY slot ASC"
+    )
+    .select()
+    .await?;
+
+    rows.iter().map(from_row).collect()
+}
+
+pub async fn list_transition_by_integration(
+    integration_id: Uuid,
+) -> laravel::Result<Vec<Credential>> {
+    let rows = db::query!(
+        "SELECT id, integration_id, slot, ciphertext, key_version, status, not_before, expires_at, rotated_at, last_used_at, created_at
+         FROM credentials
+         WHERE integration_id = {integration_id}
+           AND status = 'transition'
+         ORDER BY slot ASC"
+    )
+    .select()
+    .await?;
+
+    rows.iter().map(from_row).collect()
+}
+
 pub async fn find_by_id(id: Uuid) -> laravel::Result<Option<Credential>> {
     let row = db::query!(
         "SELECT id, integration_id, slot, ciphertext, key_version, status, not_before, expires_at, rotated_at, last_used_at, created_at
@@ -254,6 +284,68 @@ pub async fn retire_transition(integration_id: Uuid, slot: &str) -> laravel::Res
         )
         .update()
         .await
+    })
+    .await
+}
+
+/// Kembalikan kredensial `transition` (versi N) menjadi `active` dan tandai `active` baru (versi N+1) sebagai `failed`
+/// apabila uji koneksi setelah rotasi gagal pada tahap autentikasi (`PRD §6.4`).
+pub async fn rollback_transition_for_integration(integration_id: Uuid) -> laravel::Result<u64> {
+    db::transaction(async |tx| {
+        let rows = db::query!(
+            tx,
+            "SELECT t.slot
+             FROM credentials t
+             INNER JOIN credentials a
+               ON a.integration_id = t.integration_id
+              AND a.slot = t.slot
+              AND a.status = 'active'
+             WHERE t.integration_id = {integration_id}
+               AND t.status = 'transition'"
+        )
+        .select()
+        .await?;
+
+        let mut rolled_back = 0_u64;
+        for row in rows {
+            let slot: String = row.try_get("slot")?;
+
+            db::query!(
+                tx,
+                "DELETE FROM credentials
+                 WHERE integration_id = {integration_id}
+                   AND slot = {slot}
+                   AND status = 'failed'"
+            )
+            .delete()
+            .await?;
+
+            db::query!(
+                tx,
+                "UPDATE credentials
+                 SET status = 'failed', rotated_at = now()
+                 WHERE integration_id = {integration_id}
+                   AND slot = {slot}
+                   AND status = 'active'"
+            )
+            .update()
+            .await?;
+
+            let restored = db::query!(
+                tx,
+                "UPDATE credentials
+                 SET status = 'active', rotated_at = now()
+                 WHERE integration_id = {integration_id}
+                   AND slot = {slot}
+                   AND status = 'transition'"
+            )
+            .update()
+            .await?;
+
+            rolled_back += restored;
+        }
+
+        Ok(rolled_back)
     })
     .await
 }

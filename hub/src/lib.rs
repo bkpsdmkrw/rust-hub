@@ -25,6 +25,9 @@ laravel::db::migrations!(pub fn migrations = "database/migrations");
 /// Konfigurasi builder aplikasi HUB agar dipakai bersama oleh binary dan integration test.
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        .with_config(|config, env| {
+            config.discover(env!("CARGO_CRATE_NAME"), env);
+        })
         .with_migrations(migrations())
         .with_seeders(|seeders, _| {
             seeders.discover(env!("CARGO_CRATE_NAME"));
@@ -41,6 +44,12 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_commands(|commands, _| {
             routes::console::register(commands);
+        })
+        .with_schedule(|schedule, _| {
+            schedule.command("sync:schedule-dispatch").every_minute();
+            schedule
+                .job(jobs::rotate_credential::RotateCredentialJob)
+                .hourly();
         })
         .with_routing(|routing, _| {
             routing

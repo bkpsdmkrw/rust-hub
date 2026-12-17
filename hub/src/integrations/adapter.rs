@@ -17,13 +17,19 @@ use crate::models::integration_endpoint::IntegrationEndpoint;
 #[derive(Clone, Default)]
 pub struct SecretBag {
     slots: HashMap<String, String>,
+    fallbacks: HashMap<String, String>,
 }
 
 impl fmt::Debug for SecretBag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut keys: Vec<&str> = self.slots.keys().map(String::as_str).collect();
         keys.sort_unstable();
-        f.debug_struct("SecretBag").field("slots", &keys).finish()
+        let mut fallback_keys: Vec<&str> = self.fallbacks.keys().map(String::as_str).collect();
+        fallback_keys.sort_unstable();
+        f.debug_struct("SecretBag")
+            .field("slots", &keys)
+            .field("fallbacks", &fallback_keys)
+            .finish()
     }
 }
 
@@ -37,9 +43,39 @@ impl SecretBag {
         self.slots.insert(slot.into(), value.into());
     }
 
+    pub fn insert_fallback(&mut self, slot: impl Into<String>, value: impl Into<String>) {
+        self.fallbacks.insert(slot.into(), value.into());
+    }
+
     #[must_use]
     pub fn get(&self, slot: &str) -> Option<&str> {
         self.slots.get(slot).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn get_fallback(&self, slot: &str) -> Option<&str> {
+        self.fallbacks.get(slot).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn has_fallbacks(&self) -> bool {
+        !self.fallbacks.is_empty()
+    }
+
+    /// Promosikan seluruh kredensial masa `transition` menjadi slot aktif untuk satu kali retry zero-downtime.
+    #[must_use]
+    pub fn with_fallbacks_promoted(&self) -> Option<Self> {
+        if self.fallbacks.is_empty() {
+            return None;
+        }
+        let mut slots = self.slots.clone();
+        for (k, v) in &self.fallbacks {
+            slots.insert(k.clone(), v.clone());
+        }
+        Some(Self {
+            slots,
+            fallbacks: HashMap::new(),
+        })
     }
 
     pub fn require(&self, slot: &str) -> Result<&str, AdapterError> {
@@ -177,6 +213,7 @@ impl fmt::Display for AdapterError {
 
 impl std::error::Error for AdapterError {}
 
+#[derive(Clone)]
 pub struct AdapterContext {
     pub integration: Integration,
     pub secrets: SecretBag,

@@ -7,6 +7,7 @@ use laravel::time::Timestamp;
 use uuid::Uuid;
 
 use crate::crypto::{CredentialBox, CryptError};
+use crate::integrations::adapter::SecretBag;
 use crate::models::credential::{self, Credential};
 
 #[derive(Debug)]
@@ -147,6 +148,39 @@ pub async fn open_active_credential(
     let plaintext = crypto_box.open(&record.as_sealed())?;
     credential::touch_last_used(record.id).await?;
     Ok(plaintext)
+}
+
+/// Dekripsi seluruh kredensial aktif dan transisi integrasi ke dalam `SecretBag` di memori.
+///
+/// Hanya untuk pemanggilan internal mesin sinkronisasi dan pengujian adapter;
+/// dilarang keras dipanggil dari handler HTTP atau dicatat ke log.
+pub async fn load_secret_bag(
+    crypto_box: &CredentialBox,
+    integration_id: Uuid,
+) -> Result<SecretBag, CredentialActionError> {
+    let records = credential::list_active_by_integration(integration_id).await?;
+    let transition_records = credential::list_transition_by_integration(integration_id).await?;
+    let mut bag = SecretBag::new();
+
+    for record in records {
+        let plaintext = crypto_box.open(&record.as_sealed())?;
+        bag.insert(record.slot, plaintext);
+        credential::touch_last_used(record.id).await?;
+    }
+
+    for record in transition_records {
+        let plaintext = crypto_box.open(&record.as_sealed())?;
+        bag.insert_fallback(record.slot, plaintext);
+    }
+
+    Ok(bag)
+}
+
+/// Rollback kredensial rotasi yang gagal autentikasi (`active` -> `failed`, `transition` -> `active`).
+pub async fn rollback_failed_rotations(
+    integration_id: Uuid,
+) -> Result<u64, CredentialActionError> {
+    Ok(credential::rollback_transition_for_integration(integration_id).await?)
 }
 
 /// Enkripsi ulang seluruh baris kredensial yang belum memakai `key_version` aktif.

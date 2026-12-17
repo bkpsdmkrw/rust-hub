@@ -1,6 +1,6 @@
 //! Adapter custom `sim_asn` untuk integrasi SIM-ASN BKPSDM Kabupaten Karawang (Bagian G).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Instant;
@@ -217,21 +217,72 @@ impl SimAsnAdapter {
         Ok((page.max(1), per_page.clamp(1, MAX_PER_PAGE)))
     }
 
-    fn build_endpoint_url(base_url: &str, endpoint_path: &str) -> Result<String, AdapterError> {
+    fn build_endpoint_url(
+        base_url: &str,
+        endpoint_path: &str,
+        params: &Value,
+    ) -> Result<(String, Vec<(String, String)>), AdapterError> {
         let trimmed = endpoint_path.trim();
         if trimmed.contains("://") {
             return Err(AdapterError::InvalidConfig(
                 "endpoint.path tidak boleh mengandung URL absolut".to_owned(),
             ));
         }
-        let path = if trimmed.is_empty() {
+        let mut path = if trimmed.is_empty() {
             "/api/pegawai".to_owned()
         } else if trimmed.starts_with('/') {
             trimmed.to_owned()
         } else {
             format!("/{trimmed}")
         };
-        Ok(format!("{base_url}{path}"))
+
+        // Substitusi placeholder path, mis. `/api/pegawai/{id}` + params {"id": 123}.
+        let mut used_keys: HashSet<String> = HashSet::new();
+        if let Some(obj) = params.as_object() {
+            for (key, val) in obj {
+                let placeholder = format!("{{{key}}}");
+                if !path.contains(&placeholder) {
+                    continue;
+                }
+                let replacement = match val {
+                    Value::String(s) => s.clone(),
+                    Value::Number(n) => n.to_string(),
+                    Value::Bool(b) => b.to_string(),
+                    _ => {
+                        return Err(AdapterError::InvalidConfig(format!(
+                            "parameter path `{key}` harus berupa nilai skalar"
+                        )));
+                    }
+                };
+                path = path.replace(&placeholder, &replacement);
+                used_keys.insert(key.clone());
+            }
+        }
+        if path.contains('{') && path.contains('}') {
+            return Err(AdapterError::InvalidConfig(format!(
+                "parameter path pada `{path}` belum terpenuhi"
+            )));
+        }
+
+        // Sisa params non-path dikirim sebagai query string (kecuali page/per_page).
+        let mut query = Vec::new();
+        if let Some(obj) = params.as_object() {
+            let mut keys: Vec<&String> = obj.keys().collect();
+            keys.sort();
+            for key in keys {
+                if used_keys.contains(key.as_str()) || key == "page" || key == "per_page" {
+                    continue;
+                }
+                match &obj[key] {
+                    Value::String(s) => query.push((key.clone(), s.clone())),
+                    Value::Number(n) => query.push((key.clone(), n.to_string())),
+                    Value::Bool(b) => query.push((key.clone(), b.to_string())),
+                    _ => {}
+                }
+            }
+        }
+
+        Ok((format!("{base_url}{path}"), query))
     }
 }
 
@@ -279,18 +330,25 @@ impl IntegrationAdapter for SimAsnAdapter {
         };
 
         let sample_start = Instant::now();
-        let url = match Self::build_endpoint_url(&base_url, &ctx.endpoint.path) {
-            Ok(u) => u,
-            Err(err) => {
-                stages.push(StageResult {
-                    stage: ConnectionStage::Sample,
-                    ok: false,
-                    duration_ms: sample_start.elapsed().as_millis() as u64,
-                    detail: err.to_string(),
-                });
-                return ConnectionTest::from_stages(stages);
-            }
-        };
+        let (url, extra_query) =
+            match Self::build_endpoint_url(&base_url, &ctx.endpoint.path, &ctx.params) {
+                Ok(v) => v,
+                Err(err) => {
+                    stages.push(StageResult {
+                        stage: ConnectionStage::Sample,
+                        ok: false,
+                        duration_ms: sample_start.elapsed().as_millis() as u64,
+                        detail: err.to_string(),
+                    });
+                    return ConnectionTest::from_stages(stages);
+                }
+            };
+
+        let mut query = vec![
+            ("page".to_owned(), "1".to_owned()),
+            ("per_page".to_owned(), "1".to_owned()),
+        ];
+        query.extend(extra_query);
 
         let timeout_ms = i64::from(ctx.integration.timeout_ms.max(1000));
         match ctx
@@ -299,7 +357,7 @@ impl IntegrationAdapter for SimAsnAdapter {
             .token(&token)
             .accept_json()
             .timeout(timeout_ms.milliseconds())
-            .query([("page", "1"), ("per_page", "1")])
+            .query(&query)
             .await
         {
             Ok(resp) => {
@@ -325,30 +383,52 @@ impl IntegrationAdapter for SimAsnAdapter {
     }
 
     async fn fetch(&self, ctx: AdapterContext) -> Result<AdapterOutput, AdapterError> {
-        let base_url = Self::resolve_base_url(&ctx)?;
-        let (page, per_page) = Self::resolve_page_and_size(&ctx)?;
-        let (token, _) = self.acquire_token(&ctx, &base_url, false).await?;
-        let url = Self::build_endpoint_url(&base_url, &ctx.endpoint.path)?;
+        match self.fetch_once(&ctx).await {
+            Err(AdapterError::AuthFailed(err)) => {
+                let Some(promoted) = ctx.secrets.with_fallbacks_promoted() else {
+                    return Err(AdapterError::AuthFailed(err));
+                };
+                self.evict_cached_token(ctx.integration.id);
+                let mut retry_ctx = ctx;
+                retry_ctx.secrets = promoted;
+                self.fetch_once(&retry_ctx).await
+            }
+            other => other,
+        }
+    }
+
+    async fn push(
+        &self,
+        _ctx: AdapterContext,
+        _records: Vec<CanonicalRecord>,
+    ) -> Result<PushResult, AdapterError> {
+        Err(AdapterError::UnsupportedOperation(
+            "adapter sim_asn hanya mendukung sinkronisasi inbound".to_owned(),
+        ))
+    }
+}
+
+impl SimAsnAdapter {
+    fn evict_cached_token(&self, integration_id: Uuid) {
+        let mut cache = self
+            .token_cache
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        cache.remove(&integration_id);
+    }
+
+    async fn fetch_once(&self, ctx: &AdapterContext) -> Result<AdapterOutput, AdapterError> {
+        let base_url = Self::resolve_base_url(ctx)?;
+        let (page, per_page) = Self::resolve_page_and_size(ctx)?;
+        let (token, _) = self.acquire_token(ctx, &base_url, false).await?;
+        let (url, extra_query) =
+            Self::build_endpoint_url(&base_url, &ctx.endpoint.path, &ctx.params)?;
 
         let mut query = vec![
             ("page".to_owned(), page.to_string()),
             ("per_page".to_owned(), per_page.to_string()),
         ];
-        if let Some(obj) = ctx.params.as_object() {
-            let mut keys: Vec<&String> = obj.keys().collect();
-            keys.sort();
-            for key in keys {
-                if key == "page" || key == "per_page" {
-                    continue;
-                }
-                match &obj[key] {
-                    Value::String(s) => query.push((key.clone(), s.clone())),
-                    Value::Number(n) => query.push((key.clone(), n.to_string())),
-                    Value::Bool(b) => query.push((key.clone(), b.to_string())),
-                    _ => {}
-                }
-            }
-        }
+        query.extend(extra_query);
 
         let timeout_ms = i64::from(ctx.integration.timeout_ms.max(1000));
         let resp = ctx
@@ -431,16 +511,6 @@ impl IntegrationAdapter for SimAsnAdapter {
             total_reported,
         })
     }
-
-    async fn push(
-        &self,
-        _ctx: AdapterContext,
-        _records: Vec<CanonicalRecord>,
-    ) -> Result<PushResult, AdapterError> {
-        Err(AdapterError::UnsupportedOperation(
-            "adapter sim_asn hanya mendukung sinkronisasi inbound".to_owned(),
-        ))
-    }
 }
 
 /// Daftar mapping kanonis `employees` terverifikasi dari sampel nyata SIM-ASN (Bagian G.6).
@@ -518,4 +588,34 @@ pub fn default_employee_field_mappings(endpoint_id: Uuid) -> Vec<NewFieldMapping
             },
         )
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SimAsnAdapter;
+    use serde_json::json;
+
+    #[test]
+    fn build_endpoint_url_substitutes_path_params_and_forwards_query() {
+        let (url, query) = SimAsnAdapter::build_endpoint_url(
+            "https://example.test",
+            "/api/pegawai/{id}",
+            &json!({ "id": 123, "expand": "skpd", "page": 9 }),
+        )
+        .expect("URL harus terbentuk");
+
+        assert_eq!(url, "https://example.test/api/pegawai/123");
+        assert!(query.contains(&("expand".to_owned(), "skpd".to_owned())));
+        assert!(!query.iter().any(|(k, _)| k == "id" || k == "page"));
+    }
+
+    #[test]
+    fn build_endpoint_url_rejects_unfilled_placeholder() {
+        let result = SimAsnAdapter::build_endpoint_url(
+            "https://example.test",
+            "/api/pegawai/{id}",
+            &json!({}),
+        );
+        assert!(result.is_err());
+    }
 }

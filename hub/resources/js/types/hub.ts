@@ -1,4 +1,5 @@
 import type { BkFlashBag } from '@bkpsdm/ui-kit-svelte';
+import type { SelectOption } from './ui';
 
 export interface ApplicationCounts {
   total: number;
@@ -129,12 +130,26 @@ export function getStatusPresentation(status: string): StatusPresentation {
   return HUB_STATUS_MAP[status] ?? { label: status, badgeType: 'outline', soft: false };
 }
 
+export const INTEGRATION_STATUS_OPTIONS: SelectOption[] = [
+  { value: 'active', label: 'Aktif' },
+  { value: 'testing', label: 'Uji Coba' },
+  { value: 'draft', label: 'Draf' },
+  { value: 'disabled', label: 'Nonaktif' },
+];
+
+export const APPLICATION_STATUS_OPTIONS: SelectOption[] = [
+  { value: 'active', label: 'Aktif' },
+  { value: 'suspended', label: 'Ditangguhkan' },
+  { value: 'archived', label: 'Diarsipkan' },
+];
+
 export const AUTH_TYPE_LABELS: Record<string, string> = {
   none: 'Tanpa Auth',
   api_key: 'API Key',
   bearer: 'Bearer Token',
   basic: 'Basic Auth',
   oauth2_cc: 'OAuth2 Client Credentials',
+  siasn_oauth2: 'SI-ASN BKN (Basic + OAuth2 + Static Token)',
 };
 
 export function getAuthTypeLabel(authType: string): string {
